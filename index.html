@@ -815,17 +815,31 @@
             <div class="p-4 space-y-3 bg-slate-50">
                 <div id="cameraReader" class="w-full rounded-2xl overflow-hidden bg-slate-950 min-h-[240px]"></div>
                 <div id="cameraFileReader" class="hidden"></div>
-                <div id="cameraScanStatus" class="text-center text-xs font-medium text-slate-600">กำลังตรวจสอบกล้อง...</div>
 
-                <!-- Photo Capture Barcode Scanner (Works 100% on iPhone/Android inside Google Apps Script iframe) -->
+                <!-- Live Cart Counter inside Camera (Continuous Scan Mode) -->
+                <div id="cameraCartBar" class="p-3 rounded-2xl bg-slate-900 text-white flex items-center justify-between gap-2 shadow-inner">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="min-w-[40px] h-10 px-2 rounded-xl bg-emerald-500 text-slate-950 font-mono font-bold text-lg flex items-center justify-center shrink-0" id="cameraCartQtyBadge">0</div>
+                        <div class="min-w-0">
+                            <div id="cameraScanStatus" class="text-xs font-semibold text-emerald-300 truncate">พร้อมสแกนต่อเนื่อง...</div>
+                            <div class="text-[11px] text-slate-400">ยอดรวมในตะกร้า: <span id="cameraCartTotalText" class="font-mono font-bold text-white">฿0.00</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Photo Capture Fallback -->
                 <input type="file" id="barcodePhotoInput" accept="image/*" capture="environment" class="hidden" onchange="scanBarcodeFromPhoto(event)">
-                <button type="button" onclick="document.getElementById('barcodePhotoInput').click()" class="w-full py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition">
+                <button type="button" id="cameraPhotoFallbackBtn" onclick="document.getElementById('barcodePhotoInput').click()" class="hidden w-full py-3 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow flex items-center justify-center gap-2 transition">
                     <i class="fa-solid fa-camera text-base"></i>
-                    <span>ถ่ายรูปบาร์โค้ดเพื่อสแกน (แนะนำสำหรับมือถือ)</span>
+                    <span>ถ่ายรูปบาร์โค้ดเพื่อสแกน</span>
                 </button>
 
-                <div class="flex justify-end">
-                    <button type="button" onclick="closeCameraScanner()" class="w-full py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-semibold">ปิดหน้าต่าง</button>
+                <div class="grid grid-cols-3 gap-2">
+                    <button type="button" onclick="closeCameraScanner()" class="py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-semibold">ปิดกล้อง</button>
+                    <button type="button" id="cameraGoCartBtn" onclick="closeCameraAndOpenCart()" class="col-span-2 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-basket-shopping"></i>
+                        <span>ดูตะกร้า (<span id="cameraGoCartCount">0</span>)</span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -1223,18 +1237,47 @@
         let lastCameraScanCode = '';
         let lastCameraScanTime = 0;
 
+        function updateCameraCartCounter() {
+            const totals = calculateCartTotals();
+            const qBadge = document.getElementById('cameraCartQtyBadge');
+            const tText = document.getElementById('cameraCartTotalText');
+            const goCnt = document.getElementById('cameraGoCartCount');
+            if (qBadge) qBadge.textContent = totals.totalQty;
+            if (tText) tText.textContent = `฿${formatMoney(totals.grandTotal)}`;
+            if (goCnt) goCnt.textContent = totals.totalQty;
+        }
+
+        async function closeCameraAndOpenCart() {
+            await closeCameraScanner();
+            if (window.innerWidth < 1024) {
+                toggleMobileCart(true);
+            }
+        }
+
         async function openCameraScanner(mode = 'pos') {
             cameraScanMode = mode;
+            lastCameraScanCode = '';
+            lastCameraScanTime = 0;
             document.getElementById('cameraScannerSubtitle').textContent = mode === 'product'
-                ? 'ส่องหรือถ่ายรูปบาร์โค้ดสินค้าเพื่อกรอกรหัสอัตโนมัติ'
-                : 'ส่องหรือถ่ายรูปบาร์โค้ดเพื่อหยิบสินค้าลงตะกร้า';
+                ? 'ส่องบาร์โค้ดสินค้าเพื่อกรอกรหัสอัตโนมัติ'
+                : 'สแกนต่อเนื่องได้ทันที ไม่ต้องปิดกล้อง';
             const readerEl = document.getElementById('cameraReader');
+            const fallbackBtn = document.getElementById('cameraPhotoFallbackBtn');
+            const cartBar = document.getElementById('cameraCartBar');
+            const goCartBtn = document.getElementById('cameraGoCartBtn');
+
             readerEl.classList.remove('hidden');
-            document.getElementById('cameraScanStatus').textContent = 'กำลังตรวจสอบกล้องสด...';
+            fallbackBtn.classList.add('hidden');
+            cartBar.classList.toggle('hidden', mode === 'product');
+            goCartBtn.classList.toggle('hidden', mode === 'product');
+            updateCameraCartCounter();
+
+            document.getElementById('cameraScanStatus').textContent = 'กำลังเปิดกล้องหลัง...';
             openModal('cameraScannerModal');
 
             if (typeof Html5Qrcode === 'undefined') {
                 readerEl.classList.add('hidden');
+                fallbackBtn.classList.remove('hidden');
                 document.getElementById('cameraScanStatus').textContent = 'ไม่สามารถโหลดไลบรารีสแกนบาร์โค้ดได้';
                 return;
             }
@@ -1265,7 +1308,7 @@
                     config,
                     (decodedText) => {
                         const now = Date.now();
-                        if (decodedText === lastCameraScanCode && now - lastCameraScanTime < 1500) {
+                        if (decodedText === lastCameraScanCode && now - lastCameraScanTime < 1400) {
                             return;
                         }
                         lastCameraScanCode = decodedText;
@@ -1274,28 +1317,35 @@
                     },
                     () => {}
                 );
-                document.getElementById('cameraScanStatus').textContent = 'พร้อมสแกนแล้ว — ส่องบาร์โค้ดให้อยู่ในกรอบ';
+                document.getElementById('cameraScanStatus').textContent = 'พร้อมสแกนต่อเนื่อง — ส่องบาร์โค้ดได้เลย';
             } catch (err) {
-                // Google Apps Script iframe มักบล็อกกล้องสดบน iOS/มือถือ -> ซ่อนกรอบดำแล้วให้ใช้ปุ่มถ่ายรูปบาร์โค้ดแทน
                 readerEl.classList.add('hidden');
-                document.getElementById('cameraScanStatus').innerHTML =
-                    '<span class="text-slate-700 font-semibold">Google Apps Script จำกัดกล้องสดบนมือถือ</span><br>' +
-                    '<span class="text-blue-600">กดปุ่มสีน้ำเงินด้านล่างเพื่อถ่ายรูปบาร์โค้ดได้เลยครับ</span>';
+                fallbackBtn.classList.remove('hidden');
+                document.getElementById('cameraScanStatus').textContent = 'เปิดกล้องสดไม่ได้ — กดปุ่มถ่ายรูปด้านล่างแทน';
             }
         }
 
         function onBarcodeDecoded(decodedText) {
             const clean = normalizeBarcodeInput(decodedText);
-            document.getElementById('cameraScanStatus').textContent = `อ่านรหัสได้: ${clean}`;
             if (cameraScanMode === 'product') {
                 document.getElementById('prod_barcode').value = clean;
                 playBeep(1200, 0.06);
                 showToast(`สแกนรหัสบาร์โค้ดแล้ว: ${clean}`, 'info');
                 closeCameraScanner();
             } else {
-                const found = handleScannedBarcode(clean, 'camera');
-                if (found) {
-                    closeCameraScanner();
+                const exact = state.products.find(p => String(p.barcode).toLowerCase() === clean.toLowerCase());
+                if (exact) {
+                    addToCart(exact.id);
+                    updateCameraCartCounter();
+                    document.getElementById('cameraScanStatus').textContent = `✓ ${exact.name} (+1)`;
+                    const badge = document.getElementById('cameraCartQtyBadge');
+                    if (badge) {
+                        badge.classList.add('scale-125', 'bg-amber-400');
+                        setTimeout(() => badge.classList.remove('scale-125', 'bg-amber-400'), 220);
+                    }
+                } else {
+                    playBeep(320, 0.16, 'sawtooth');
+                    document.getElementById('cameraScanStatus').textContent = `ไม่พบรหัส: ${clean}`;
                 }
             }
         }
