@@ -1293,7 +1293,10 @@
                 showToast(`สแกนรหัสบาร์โค้ดแล้ว: ${clean}`, 'info');
                 closeCameraScanner();
             } else {
-                handleScannedBarcode(clean, 'camera');
+                const found = handleScannedBarcode(clean, 'camera');
+                if (found) {
+                    closeCameraScanner();
+                }
             }
         }
 
